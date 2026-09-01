@@ -1,11 +1,11 @@
 import psutil
 import json
 import time
-import multiprocessing
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Any
 
 
-def _bench_worker(iterations: int) -> int:
+def _bench_worker(_: int = 0) -> int:
     count = 0
     deadline = time.perf_counter() + 3.0
     while time.perf_counter() < deadline:
@@ -15,8 +15,13 @@ def _bench_worker(iterations: int) -> int:
 
 
 def _run_bench(workers: int) -> int:
-    with multiprocessing.Pool(workers) as pool:
-        results = pool.map(_bench_worker, [1] * workers)
+    # Threads, not processes: avoids spawn-safety/pickling issues when this
+    # runs from a background thread inside a GUI app (esp. on Windows/macOS
+    # spawn start method). Each worker briefly releases the GIL doing
+    # arithmetic on CPython's C-level int ops, so this still scales somewhat
+    # with core count even though it isn't true process-level parallelism.
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        results = list(ex.map(_bench_worker, range(workers)))
     return sum(results)
 
 
@@ -71,8 +76,8 @@ def run_cpu_diagnostics() -> Dict[str, Any]:
     return {
         "cores": cores,
         "threads": threads,
-        "freq_mhz": round(freq.current, 1) if freq else None,
-        "freq_max_mhz": round(freq.max, 1) if freq else None,
+        "freq_mhz": round(freq.current, 1) if freq and freq.current is not None else None,
+        "freq_max_mhz": round(freq.max, 1) if freq and freq.max else None,
         "temp_c": round(temp_c, 1) if temp_c is not None else None,
         "usage_percent": usage,
         "single_core_score": single_score,

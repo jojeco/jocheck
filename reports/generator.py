@@ -118,94 +118,96 @@ def generate_txt(machine: Dict, session: Dict) -> str:
     return "\n".join(lines)
 
 
-def generate_pdf(machine: Dict, session: Dict, output_path: str) -> bool:
-    """Generates a PDF. Returns True on success, False if reportlab not available."""
+def generate_pdf(machine: Dict, session: Dict, output_path: str) -> tuple[bool, str]:
+    """Generates a PDF. Returns (success, error_message) — error_message is '' on success."""
     try:
         from reportlab.lib.pagesizes import letter
         from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
         from reportlab.lib.units import inch
         from reportlab.lib import colors
         from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-        from reportlab.lib.enums import TA_CENTER
     except ImportError:
-        return False
+        return False, "reportlab not installed"
 
-    tests = session.get("tests", [])
-    overall = _overall_status(tests)
-    started = session.get("started_at", "Unknown")
+    try:
+        tests = session.get("tests", [])
+        overall = _overall_status(tests)
+        started = session.get("started_at", "Unknown")
 
-    doc = SimpleDocTemplate(output_path, pagesize=letter,
-                            topMargin=0.75*inch, bottomMargin=0.75*inch)
-    styles = getSampleStyleSheet()
-    story = []
+        doc = SimpleDocTemplate(output_path, pagesize=letter,
+                                topMargin=0.75*inch, bottomMargin=0.75*inch)
+        styles = getSampleStyleSheet()
+        story = []
 
-    # Title
-    title_style = ParagraphStyle("title", parent=styles["Title"],
-                                  textColor=colors.HexColor("#1a1a2e"), fontSize=20)
-    story.append(Paragraph("JoCheck Diagnostic Report", title_style))
-    story.append(Spacer(1, 0.2*inch))
+        # Title
+        title_style = ParagraphStyle("title", parent=styles["Title"],
+                                      textColor=colors.HexColor("#1a1a2e"), fontSize=20)
+        story.append(Paragraph("JoCheck Diagnostic Report", title_style))
+        story.append(Spacer(1, 0.2*inch))
 
-    # Machine info table
-    status_color = {"PASS": colors.green, "WARN": colors.orange, "FAIL": colors.red}
-    info_data = [
-        ["Machine", machine.get("hostname", "?")],
-        ["CPU", machine.get("cpu_model", "?")],
-        ["RAM", f"{machine.get('ram_gb', '?')} GB"],
-        ["GPU", machine.get("gpu_name", "?")],
-        ["OS", machine.get("os_name", "?")],
-        ["Date", started[:19].replace("T", " ")],
-        ["Overall Status", overall],
-    ]
-    info_table = Table(info_data, colWidths=[1.5*inch, 5*inch])
-    info_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#e8e8f0")),
-        ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
-        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-        ("TEXTCOLOR", (1, -1), (1, -1), status_color.get(overall, colors.black)),
-        ("FONTNAME", (1, -1), (1, -1), "Helvetica-Bold"),
-        ("PADDING", (0, 0), (-1, -1), 6),
-    ]))
-    story.append(info_table)
-    story.append(Spacer(1, 0.3*inch))
+        # Machine info table
+        status_color = {"PASS": colors.green, "WARN": colors.orange, "FAIL": colors.red}
+        info_data = [
+            ["Machine", machine.get("hostname", "?")],
+            ["CPU", machine.get("cpu_model", "?")],
+            ["RAM", f"{machine.get('ram_gb', '?')} GB"],
+            ["GPU", machine.get("gpu_name", "?")],
+            ["OS", machine.get("os_name", "?")],
+            ["Date", started[:19].replace("T", " ")],
+            ["Overall Status", overall],
+        ]
+        info_table = Table(info_data, colWidths=[1.5*inch, 5*inch])
+        info_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#e8e8f0")),
+            ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+            ("TEXTCOLOR", (1, -1), (1, -1), status_color.get(overall, colors.black)),
+            ("FONTNAME", (1, -1), (1, -1), "Helvetica-Bold"),
+            ("PADDING", (0, 0), (-1, -1), 6),
+        ]))
+        story.append(info_table)
+        story.append(Spacer(1, 0.3*inch))
 
-    # Results table
-    story.append(Paragraph("Test Results", styles["Heading2"]))
-    story.append(Spacer(1, 0.1*inch))
+        # Results table
+        story.append(Paragraph("Test Results", styles["Heading2"]))
+        story.append(Spacer(1, 0.1*inch))
 
-    result_data = [["Test", "Status", "Score", "Notes"]]
-    for t in tests:
-        name = t.get("test_name", "?")
-        st = t.get("status", "?")
-        score = t.get("score")
-        result = t.get("result", {})
-        notes = "; ".join(result.get("notes", [])) if isinstance(result.get("notes"), list) else ""
-        score_str = str(int(score)) if score is not None else "—"
-        result_data.append([name, st, score_str, notes[:80]])
+        result_data = [["Test", "Status", "Score", "Notes"]]
+        for t in tests:
+            name = t.get("test_name", "?")
+            st = t.get("status", "?")
+            score = t.get("score")
+            result = t.get("result", {})
+            notes = "; ".join(result.get("notes", [])) if isinstance(result.get("notes"), list) else ""
+            score_str = str(int(score)) if score is not None else "—"
+            result_data.append([name, st, score_str, notes[:80]])
 
-    results_table = Table(result_data, colWidths=[1*inch, 0.8*inch, 0.8*inch, 4*inch])
-    ts = TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1a1a2e")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-        ("PADDING", (0, 0), (-1, -1), 5),
-    ])
-    for i, row in enumerate(result_data[1:], 1):
-        st = row[1]
-        color = status_color.get(st, colors.black)
-        ts.add("TEXTCOLOR", (1, i), (1, i), color)
-        ts.add("FONTNAME", (1, i), (1, i), "Helvetica-Bold")
-    results_table.setStyle(ts)
-    story.append(results_table)
+        results_table = Table(result_data, colWidths=[1*inch, 0.8*inch, 0.8*inch, 4*inch])
+        ts = TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1a1a2e")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+            ("PADDING", (0, 0), (-1, -1), 5),
+        ])
+        for i, row in enumerate(result_data[1:], 1):
+            st = row[1]
+            color = status_color.get(st, colors.black)
+            ts.add("TEXTCOLOR", (1, i), (1, i), color)
+            ts.add("FONTNAME", (1, i), (1, i), "Helvetica-Bold")
+        results_table.setStyle(ts)
+        story.append(results_table)
 
-    story.append(Spacer(1, 0.3*inch))
-    story.append(Paragraph(
-        f"Generated by JoCheck · {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}",
-        styles["Normal"]
-    ))
+        story.append(Spacer(1, 0.3*inch))
+        story.append(Paragraph(
+            f"Generated by JoCheck · {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}",
+            styles["Normal"]
+        ))
 
-    doc.build(story)
-    return True
+        doc.build(story)
+        return True, ""
+    except Exception as e:
+        return False, str(e)
 
 
 def save_reports(machine: Dict, session: Dict, output_dir: str,
@@ -216,8 +218,10 @@ def save_reports(machine: Dict, session: Dict, output_dir: str,
 
     Path(output_dir).mkdir(parents=True, exist_ok=True)
     hostname = machine.get("hostname", "unknown").replace(" ", "_")
-    date_str = (session.get("started_at", "")[:10] or datetime.date.today().isoformat())
-    base = f"{hostname}_{date_str}"
+    # Full timestamp (not just date) so multiple runs the same day don't overwrite each other
+    ts_str = (session.get("started_at", "") or datetime.datetime.now().isoformat())
+    ts_str = ts_str.replace(":", "").replace("-", "")[:15]  # YYYYMMDDTHHMMSS
+    base = f"{hostname}_{ts_str}"
 
     saved = {}
 
@@ -233,10 +237,10 @@ def save_reports(machine: Dict, session: Dict, output_dir: str,
 
     if "pdf" in formats:
         path = str(Path(output_dir) / f"{base}.pdf")
-        ok = generate_pdf(machine, session, path)
+        ok, err = generate_pdf(machine, session, path)
         if ok:
             saved["pdf"] = path
         else:
-            saved["pdf_error"] = "reportlab not installed"
+            saved["pdf_error"] = err
 
     return saved

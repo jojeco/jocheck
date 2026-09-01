@@ -66,7 +66,7 @@ def _seq_write_speed(path: str, size_mb=64) -> float:
 
 
 def run_storage_diagnostics() -> Dict[str, Any]:
-    partitions = [p for p in psutil.disk_partitions() if not p.device.startswith("loop")]
+    partitions = [p for p in psutil.disk_partitions() if "loop" not in p.device]
     disks = []
     overall_status = "PASS"
     all_notes = []

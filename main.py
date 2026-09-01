@@ -14,9 +14,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 try:
     import customtkinter as ctk
 except ImportError:
-    print("Installing customtkinter...")
-    os.system("pip install customtkinter --quiet")
-    import customtkinter as ctk
+    print("customtkinter is not installed. Run ./install.sh first, or:")
+    print("  python3 -m pip install --break-system-packages customtkinter")
+    sys.exit(1)
 
 import tkinter as tk
 from tkinter import messagebox, filedialog

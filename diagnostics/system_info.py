@@ -52,7 +52,7 @@ def _get_gpu_name() -> str:
 def get_system_info() -> Dict[str, Any]:
     cpu_freq = psutil.cpu_freq()
     mem = psutil.virtual_memory()
-    disks = [p for p in psutil.disk_partitions() if not p.device.startswith("loop")]
+    disks = [p for p in psutil.disk_partitions() if "loop" not in p.device]
 
     return {
         "machine_id": _get_machine_id(),
