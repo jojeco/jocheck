@@ -95,10 +95,12 @@ class JoCheckApp(ctk.CTk):
         ctk.CTkLabel(self._sidebar, text="Diagnostic Platform",
                      font=ctk.CTkFont(size=11), text_color="#6b7280").grid(row=1, column=0, padx=20)
 
-        ctk.CTkButton(self._sidebar, text="Run Diagnostics", command=self._show_run,
-                      fg_color="#2563eb", hover_color="#1d4ed8").grid(row=2, column=0, padx=15, pady=(20,5), sticky="ew")
-        ctk.CTkButton(self._sidebar, text="Machine History", command=self._show_history,
-                      fg_color="#374151", hover_color="#4b5563").grid(row=3, column=0, padx=15, pady=5, sticky="ew")
+        self._nav_run_btn = ctk.CTkButton(self._sidebar, text="Run Diagnostics", command=self._show_run,
+                      fg_color="#2563eb", hover_color="#1d4ed8")
+        self._nav_run_btn.grid(row=2, column=0, padx=15, pady=(20,5), sticky="ew")
+        self._nav_history_btn = ctk.CTkButton(self._sidebar, text="Machine History", command=self._show_history,
+                      fg_color="#374151", hover_color="#4b5563")
+        self._nav_history_btn.grid(row=3, column=0, padx=15, pady=5, sticky="ew")
 
         self._machine_label = ctk.CTkLabel(self._sidebar, text="Detecting machine...",
                                            font=ctk.CTkFont(size=10), text_color="#9ca3af",
@@ -203,27 +205,46 @@ class JoCheckApp(ctk.CTk):
         lbl = self._test_status_labels.get(name)
         if lbl:
             color = STATUS_COLOR.get(status, "#9ca3af")
-            self.after(0, lambda: lbl.configure(text=status, text_color=color))
+            def _do():
+                if lbl.winfo_exists():
+                    lbl.configure(text=status, text_color=color)
+            self.after(0, _do)
 
     def _append_result(self, text: str):
         def _do():
+            if not self._results_text.winfo_exists():
+                return
             self._results_text.configure(state="normal")
             self._results_text.insert("end", text + "\n")
             self._results_text.see("end")
             self._results_text.configure(state="disabled")
         self.after(0, _do)
 
+    def _set_nav_enabled(self, enabled: bool):
+        def _do():
+            state = "normal" if enabled else "disabled"
+            if self._nav_run_btn.winfo_exists():
+                self._nav_run_btn.configure(state=state)
+            if self._nav_history_btn.winfo_exists():
+                self._nav_history_btn.configure(state=state)
+        self.after(0, _do)
+
     def _run_single(self, name: str):
         if self._running:
             return
         self._running = True
+        self._set_nav_enabled(False)
         threading.Thread(target=self._exec_test, args=(name,), daemon=True).start()
 
     def _run_all(self):
         if self._running:
             return
         self._running = True
-        threading.Thread(target=self._exec_all, daemon=True).start()
+        self._set_nav_enabled(False)
+        # Read checkbox state on the main/GUI thread — tkinter Variables
+        # are not thread-safe to read from a background worker thread.
+        selected = {name: var.get() for name, var in self._test_vars.items()}
+        threading.Thread(target=self._exec_all, args=(selected,), daemon=True).start()
 
     def _exec_test(self, name: str):
         try:
@@ -263,8 +284,10 @@ class JoCheckApp(ctk.CTk):
             self._append_result(f"[{name}] ERROR: {e}")
         finally:
             self._running = False
+            self._set_nav_enabled(True)
 
-    def _exec_all(self):
+    def _exec_all(self, selected: dict = None):
+        selected = selected or {}
         try:
             if not self._sys_info:
                 self._sys_info = get_system_info()
@@ -278,7 +301,7 @@ class JoCheckApp(ctk.CTk):
             for name, fn in TESTS.items():
                 if name == "System Info":
                     continue
-                if not self._test_vars.get(name, tk.BooleanVar(value=True)).get():
+                if not selected.get(name, True):
                     self._append_result(f"[{name}] SKIPPED")
                     continue
 
@@ -305,6 +328,7 @@ class JoCheckApp(ctk.CTk):
             self._append_result(f"ERROR: {e}")
         finally:
             self._running = False
+            self._set_nav_enabled(True)
 
     def _reset_run(self):
         self._session_id = None
